@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "RSA Test Slot Monitor",
+  "version": "2.2",
+  "description": "Monitors RSA centres individually, in custom groups or all at once, with adjustable map zoom and fast background checks.",
+  "permissions": ["tabs", "storage", "notifications"],
+  "host_permissions": ["*://*.myroadsafety.rsa.ie/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.myroadsafety.rsa.ie/*"],
+      "js": ["content.js"],
+      "run_at": "document_end"
+    }
+  ]
+}
