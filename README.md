@@ -2,7 +2,7 @@
 
 An **unofficial Chrome extension** that watches MyRoadSafety driving-test availability in a logged-in browser session and notifies you when a matching slot appears.
 
-**Version:** 2.2
+**Version:** 2.3
 **Status:** Personal, experimental project — not published on the Chrome Web Store.
 
 > **Disclaimer:** This project is not affiliated with, endorsed by, or approved by the Road Safety Authority (RSA). MyRoadSafety is an RSA service. This extension does not bypass login, queues, verification or anti-bot protections. Review RSA's terms of use before using it. Use at your own risk.
@@ -16,6 +16,7 @@ The extension helps you **notice** availability. It does **not** complete a book
   - **Any centre** — scan the centres shown in the map after zooming out.
   - **Custom centres** — pick several centres from a searchable list, or add names that are not in the built-in list.
 - **Date filtering** — set a From and To date; matches outside the window are ignored.
+- **Exclude dates** — skip single dates or continuous ranges inside the From–To window, for example exam days. Use `2027-01-12, 2027-01-15 to 2027-01-18`.
 - **Automatic checks** — reload the booking flow repeatedly and scan availability.
 - **Configurable reload interval** — set a minimum and maximum wait in seconds (3–3600). The default is 6–10 seconds.
 - **Adjustable map zoom-out steps** — control how many times the extension clicks the map's Zoom out button before scanning (0–20, default 7).
@@ -67,11 +68,12 @@ Firefox is not supported by the current Manifest V3 build.
    - **Any centre**, or
    - **Custom centres…**, then click **Edit centres** to pick centres. Selecting **Custom centres…** with nothing selected opens the editor automatically.
 3. **Set the date range** using **From** and **To**.
-4. **Set the reload range.** This is the interval between checks. Larger intervals generate fewer requests.
-5. **Set Map zoom-out steps** if you need broader map coverage.
-6. **Apply** the settings.
-7. Click **Start**. The status line shows the current stage; a countdown is shown while waiting for the next reload.
-8. Click **Stop** to stop monitoring.
+4. **Skip dates you cannot attend (optional).** In **Exclude dates**, enter dates in `YYYY-MM-DD` format, separated by commas. Use `to` for a continuous, inclusive range. Example: `2027-01-12, 2027-01-15 to 2027-01-18`. Saved ranges are normalised and overlapping or adjacent days are merged.
+5. **Set the reload range.** This is the interval between checks. Larger intervals generate fewer requests.
+6. **Set Map zoom-out steps** if you need broader map coverage.
+7. **Apply** the settings.
+8. Click **Start**. The status line shows the current stage; a countdown is shown while waiting for the next reload.
+9. Click **Stop** to stop monitoring.
 
 ### What happens when a slot is found
 
@@ -97,6 +99,7 @@ While monitoring, the extension can recover from the common RSA portal states by
 - **It does not bypass queues or verification.** If RSA shows a queue page, verification challenge or other block, the extension cannot proceed through it. There is no CAPTCHA, queue or anti-bot bypass in this project.
 - **No booking submission.** It never selects an appointment time or finalises a booking. A single-centre match selects that centre and moves you to the slot list; you still choose the appointment and complete the booking.
 - **The "Any centre" scan is map-dependent.** It can only find centres returned by the map after the configured zoom-out steps. Treat it as a wider search, not a guarantee that every centre in Ireland was checked.
+- **Excluded dates apply for the whole day.** Dates are compared as calendar days; the extension cannot exclude a particular time on a date.
 - **The built-in centre list can become stale.** Use **Custom centres…** to type a centre name that is not listed.
 - **One monitored tab at a time.** Starting monitoring in another RSA tab takes over monitoring.
 - **Not validated in every browser.** The project targets Chromium Manifest V3; it is not a Firefox extension.
@@ -109,7 +112,7 @@ While monitoring, the extension can recover from the common RSA portal states by
 The extension runs locally in the browser and has no backend server.
 
 - **What it reads:** the MyRoadSafety page content needed to find centre results, availability dates, buttons and dialogs. It does not read or send your account password.
-- **What it stores locally:** your discovery settings (centre(s), date window, reload range, zoom steps and auto-reload preference), the ID of the monitored tab and alert tab inside `chrome.storage.local`, plus one expanded/collapsed panel preference in the page's `localStorage`.
+- **What it stores locally:** your discovery settings (centre(s), date window, excluded date ranges, reload range, zoom steps and auto-reload preference), the ID of the monitored tab and alert tab inside `chrome.storage.local`, plus one expanded/collapsed panel preference in the page's `localStorage`.
 - **What leaves the device:** the extension does not make external requests of its own. It navigates/reloads MyRoadSafety pages in your browser and uses Chrome's local storage and notification APIs. It does not include analytics, tracking or advertising.
 - **Permissions:** `storage` (save settings and tab state), `notifications` (show a slot alert), and host access to MyRoadSafety to inject the on-page control script. The manifest also requests `tabs`, which is used to check, focus and reopen the monitored tab.
 
@@ -117,7 +120,7 @@ If you add a licence server, analytics or any other network service in future, u
 
 ## How it works
 
-- `content.js` is injected into `myroadsafety.rsa.ie`. It builds the control panel, walks the booking flow, opens the locations/map chooser, zooms the map, scans the rendered centre cards for a date inside the selected window, highlights results and alerts you.
+- `content.js` is injected into `myroadsafety.rsa.ie`. It builds the control panel, walks the booking flow, opens the locations/map chooser, zooms the map, scans the rendered centre cards for a date inside the selected window that is not inside an excluded range, highlights results and alerts you.
 - `background.js` is the Manifest V3 service worker. It keeps track of which tab is being monitored, shows desktop notifications, focuses the tab when a notification is clicked, and handles tab cleanup and recovery navigation.
 - Settings are validated and normalised, with a small migration for earlier reload defaults. A set of small state checks and retry/recovery paths keeps the navigation loop moving through Angular page transitions.
 - A short inline Blob Web Worker provides countdown timers that are less affected by background-tab timer throttling; page timers are used as a fallback.
@@ -146,7 +149,7 @@ If you add a licence server, analytics or any other network service in future, u
   ```
 
 - After changing code, reload the extension from the extensions page and refresh the MyRoadSafety tab.
-- There is currently no checked-in automated test suite, CI configuration or release packaging. Local Playwright/Chrome-for-Testing fixtures were used during development to exercise the search modes, settings persistence, zoom steps, custom centres and the compact panel.
+- There is currently no checked-in automated test suite, CI configuration or release packaging. Local Playwright/Chrome-for-Testing fixtures were used during development to exercise the search modes, settings persistence, zoom steps, excluded date ranges, custom centres and the compact panel.
 
 ## Responsible use
 

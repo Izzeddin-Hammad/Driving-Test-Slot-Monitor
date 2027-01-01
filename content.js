@@ -8,6 +8,7 @@
     centreMode: "single",
     customCentres: [],
     zoomOutClicks: 7,
+    excludedRanges: [],
     from: "2026-12-21", // first date to accept (inclusive)
     to: "2027-01-09",   // last date to accept (inclusive)
     autoReload: true,
@@ -361,6 +362,125 @@
     return date;
   }
 
+  function toDateInputValue(date) {
+    return [
+      String(date.getFullYear()).padStart(4, "0"),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0")
+    ].join("-");
+  }
+
+  function mergeExcludedRanges(ranges) {
+    const sorted = ranges
+      .map((range) => ({ from: range.from, to: range.to }))
+      .sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+    const merged = [];
+
+    for (const range of sorted) {
+      const last = merged[merged.length - 1];
+      if (!last) {
+        merged.push(range);
+        continue;
+      }
+
+      const lastToDate = parseDateInput(last.to);
+      const dayAfterLastTo = lastToDate
+        ? new Date(
+            lastToDate.getFullYear(),
+            lastToDate.getMonth(),
+            lastToDate.getDate() + 1
+          )
+        : null;
+      const isAdjacent =
+        Boolean(dayAfterLastTo) && toDateInputValue(dayAfterLastTo) === range.from;
+
+      if (range.from <= last.to || isAdjacent) {
+        if (range.to > last.to) last.to = range.to;
+      } else {
+        merged.push(range);
+      }
+    }
+
+    return merged;
+  }
+
+  function normalizeExcludedRanges(value) {
+    if (value == null) return [];
+    if (!Array.isArray(value)) return null;
+
+    const ranges = [];
+    for (const range of value) {
+      if (!range || typeof range !== "object") return null;
+      const fromDate = parseDateInput(range.from);
+      const toDate = parseDateInput(range.to);
+      if (!fromDate || !toDate || fromDate > toDate) return null;
+      ranges.push({ from: range.from, to: range.to });
+    }
+
+    return mergeExcludedRanges(ranges);
+  }
+
+  function excludedRangesEqual(a, b) {
+    const left = Array.isArray(a) ? a : [];
+    const right = Array.isArray(b) ? b : [];
+    return (
+      left.length === right.length &&
+      left.every(
+        (range, index) =>
+          range.from === right[index].from && range.to === right[index].to
+      )
+    );
+  }
+
+  function formatExcludedRanges(ranges) {
+    return (Array.isArray(ranges) ? ranges : [])
+      .map((range) =>
+        range.from === range.to ? range.from : `${range.from} to ${range.to}`
+      )
+      .join(", ");
+  }
+
+  function parseExcludedDatesInput(text) {
+    const raw = String(text || "").trim();
+    if (!raw) return { ok: true, ranges: [] };
+
+    const errorMessage =
+      "Excluded dates must use YYYY-MM-DD, separated by commas. " +
+      "Use 'to' for a range, e.g. 2027-01-12 to 2027-01-15.";
+    const entries = raw
+      .split(/[\n;,]+/)
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    const ranges = [];
+
+    for (const entry of entries) {
+      const parts = entry
+        .split(/\s+(?:to|through|until)\s+|\s*[–—]\s*|\s+-\s+|\s*\.\.\s*/i)
+        .map((part) => part.trim());
+      if (parts.length < 1 || parts.length > 2) {
+        return { ok: false, message: errorMessage };
+      }
+
+      const fromText = parts[0];
+      const toText = parts[1] || fromText;
+      const fromDate = parseDateInput(fromText);
+      const toDate = parseDateInput(toText);
+      if (!fromDate || !toDate) {
+        return { ok: false, message: errorMessage };
+      }
+      if (fromDate > toDate) {
+        return {
+          ok: false,
+          message: "An excluded date range must start on or before its end date."
+        };
+      }
+
+      ranges.push({ from: fromText, to: toText });
+    }
+
+    return { ok: true, ranges: mergeExcludedRanges(ranges) };
+  }
+
   function getAlertBounds() {
     return {
       from: parseDateInput(settings.from) || parseDateInput(DEFAULT_SETTINGS.from),
@@ -402,6 +522,8 @@
         ? value.centreMode
         : CENTRE_MODE_SINGLE;
     const customCentres = normalizeCentreList(value.customCentres);
+    const excludedRanges = normalizeExcludedRanges(value.excludedRanges);
+    if (excludedRanges === null) return null;
     const fromDate = parseDateInput(value.from);
     const toDate = parseDateInput(value.to);
     if (!centre || !fromDate || !toDate || fromDate > toDate) return null;
@@ -430,6 +552,7 @@
       centreMode,
       customCentres,
       zoomOutClicks,
+      excludedRanges,
       from: value.from,
       to: value.to,
       autoReload,
@@ -453,6 +576,7 @@
       a.centreMode === b.centreMode &&
       centreListsEqual(a.customCentres, b.customCentres) &&
       a.zoomOutClicks === b.zoomOutClicks &&
+      excludedRangesEqual(a.excludedRanges, b.excludedRanges) &&
       a.from === b.from &&
       a.to === b.to &&
       a.autoReload === b.autoReload &&
@@ -569,10 +693,19 @@
     return results;
   }
 
+  function isDateExcluded(date) {
+    const key = toDateInputValue(date);
+    return (settings.excludedRanges || []).some(
+      (range) => key >= range.from && key <= range.to
+    );
+  }
+
   function isDateInAlertWindow(dateText) {
     const dates = parseDates(dateText);
     const { from, to } = getAlertBounds();
-    return dates.some((date) => date >= from && date <= to);
+    return dates.some(
+      (date) => date >= from && date <= to && !isDateExcluded(date)
+    );
   }
 
   function isCurrent(serial) {
@@ -1921,6 +2054,23 @@
   toInput.title = "Last date to accept (inclusive)";
   toInput.style.cssText = fieldInputStyle + "width:110px;";
 
+  const excludeRow = document.createElement("div");
+  excludeRow.id = "rsa-exclude-row";
+  excludeRow.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:5px;";
+
+  const excludeInput = document.createElement("input");
+  excludeInput.id = "rsa-exclude-dates";
+  excludeInput.type = "text";
+  excludeInput.placeholder = "YYYY-MM-DD, YYYY-MM-DD to YYYY-MM-DD";
+  excludeInput.title =
+    "Dates to ignore (inclusive). Use YYYY-MM-DD; separate entries with commas; " +
+    "use 'to' for a continuous range.";
+  excludeInput.autocomplete = "off";
+  excludeInput.spellcheck = false;
+  excludeInput.maxLength = 2000;
+  excludeInput.style.cssText =
+    fieldInputStyle + "flex:1 1 250px;min-width:0;box-sizing:border-box;";
+
   const zoomOutInput = document.createElement("input");
   zoomOutInput.id = "rsa-zoom-out-clicks";
   zoomOutInput.type = "number";
@@ -2170,6 +2320,7 @@
       customCentresExtra,
       fromInput,
       toInput,
+      excludeInput,
       zoomOutInput,
       minDelayInput,
       maxDelayInput
@@ -2192,6 +2343,7 @@
       !centreListsEqual(draft.customCentres, settings.customCentres) ||
       fromInput.value !== settings.from ||
       toInput.value !== settings.to ||
+      excludeInput.value.trim() !== formatExcludedRanges(settings.excludedRanges) ||
       zoomOutInput.value.trim() !== String(settings.zoomOutClicks) ||
       Number(minDelayInput.value) !== settings.minDelaySec ||
       Number(maxDelayInput.value) !== settings.maxDelaySec
@@ -2214,6 +2366,7 @@
       centreListsEqual(previous.customCentres, next.customCentres) &&
       previous.from === next.from &&
       previous.to === next.to &&
+      excludedRangesEqual(previous.excludedRanges, next.excludedRanges) &&
       previous.zoomOutClicks === next.zoomOutClicks &&
       previous.minDelaySec === next.minDelaySec &&
       previous.maxDelaySec === next.maxDelaySec &&
@@ -2283,6 +2436,7 @@
     const to = toInput.value;
     const fromDate = parseDateInput(from);
     const toDate = parseDateInput(to);
+    const excludeResult = parseExcludedDatesInput(excludeInput.value);
     const zoomOutRaw = zoomOutInput.value.trim();
     const zoomOutClicks = Number(zoomOutRaw);
     const zoomOutValid =
@@ -2318,6 +2472,7 @@
         : "#4b5563";
     fromInput.style.borderColor = fromDate ? "#4b5563" : "#ef4444";
     toInput.style.borderColor = toDate ? "#4b5563" : "#ef4444";
+    excludeInput.style.borderColor = excludeResult.ok ? "#4b5563" : "#ef4444";
     zoomOutInput.style.borderColor = zoomOutValid ? "#4b5563" : "#ef4444";
     minDelayInput.style.borderColor = minValid ? "#4b5563" : "#ef4444";
     maxDelayInput.style.borderColor = maxValid ? "#4b5563" : "#ef4444";
@@ -2335,6 +2490,9 @@
       fromInput.style.borderColor = "#ef4444";
       toInput.style.borderColor = "#ef4444";
       return { ok: false, message: "From must be on or before To." };
+    }
+    if (!excludeResult.ok) {
+      return { ok: false, message: excludeResult.message };
     }
     if (!zoomOutValid) {
       return {
@@ -2361,6 +2519,7 @@
         centreMode,
         customCentres,
         zoomOutClicks,
+        excludedRanges: excludeResult.ranges,
         from,
         to,
         autoReload: settings.autoReload,
@@ -2448,11 +2607,17 @@
 
     fromInput.value = settings.from;
     toInput.value = settings.to;
+    excludeInput.value = formatExcludedRanges(settings.excludedRanges);
     zoomOutInput.value = String(settings.zoomOutClicks);
     minDelayInput.value = String(settings.minDelaySec);
     maxDelayInput.value = String(settings.maxDelaySec);
     updateAutoReloadUi();
-    panel.title = `RSA slot monitor · ${getSearchScopeTitleLabel()} · ${getAlertWindowLabel()}`;
+    const excludedTitle = settings.excludedRanges.length
+      ? ` · excluding ${formatExcludedRanges(settings.excludedRanges)}`
+      : "";
+    panel.title =
+      `RSA slot monitor · ${getSearchScopeTitleLabel()} · ${getAlertWindowLabel()}` +
+      excludedTitle;
     clearSettingsError();
     updateApplyIndicator();
   }
@@ -2460,7 +2625,9 @@
   async function applySettings(next, { persist = true, announce = false } = {}) {
     const normalized = normalizeSettings(next);
     if (!normalized) {
-      showSettingsError("Enter a valid centre selection, date range, zoom-out steps and reload range.");
+      showSettingsError(
+        "Enter a valid centre selection, date range, excluded dates, zoom-out steps and reload range."
+      );
       return false;
     }
 
@@ -2645,6 +2812,7 @@
     customCentresExtra,
     fromInput,
     toInput,
+    excludeInput,
     zoomOutInput,
     minDelayInput,
     maxDelayInput
@@ -2689,6 +2857,7 @@
   settingsRow.addEventListener("keydown", handleSettingsKeydown);
   scheduleRow.addEventListener("keydown", handleSettingsKeydown);
   customCentresPanel.addEventListener("keydown", handleSettingsKeydown);
+  excludeRow.addEventListener("keydown", handleSettingsKeydown);
 
   syncSettingsUi();
   setUiRunning(false);
@@ -2704,9 +2873,14 @@
     reloadRangeGroup,
     createFieldLabel("Map zoom-out steps", zoomOutInput)
   );
+  const excludeLabel = createFieldLabel("Exclude dates", excludeInput);
+  excludeLabel.style.flex = "1 1 300px";
+  excludeLabel.style.minWidth = "0";
+  excludeRow.append(excludeLabel);
   controlsRow.append(toggleBtn, testSoundBtn, optionsToggleBtn, statusText);
   settingsBody.append(
     settingsRow,
+    excludeRow,
     customCentresPanel,
     scheduleRow,
     settingsError
