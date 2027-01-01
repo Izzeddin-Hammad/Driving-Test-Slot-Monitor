@@ -2284,10 +2284,6 @@
   toInput.title = "Last date to accept (inclusive)";
   toInput.style.cssText = fieldInputStyle + "width:110px;";
 
-  const excludeRow = document.createElement("div");
-  excludeRow.id = "rsa-exclude-row";
-  excludeRow.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:5px;";
-
   const excludeInput = document.createElement("input");
   excludeInput.id = "rsa-exclude-dates";
   excludeInput.type = "text";
@@ -2298,8 +2294,440 @@
   excludeInput.autocomplete = "off";
   excludeInput.spellcheck = false;
   excludeInput.maxLength = 2000;
-  excludeInput.style.cssText =
-    fieldInputStyle + "flex:1 1 250px;min-width:0;box-sizing:border-box;";
+  excludeInput.style.cssText = "display:none;";
+
+  const dateScheduleButton = document.createElement("button");
+  dateScheduleButton.type = "button";
+  dateScheduleButton.id = "rsa-date-scheduler-toggle";
+  dateScheduleButton.title =
+    "Open the date schedule to choose the included date window and excluded days";
+  dateScheduleButton.setAttribute("aria-expanded", "false");
+  dateScheduleButton.setAttribute("aria-controls", "rsa-date-scheduler");
+  dateScheduleButton.style.cssText =
+    fieldInputStyle +
+    "cursor:pointer;text-align:left;white-space:nowrap;font-weight:normal;";
+
+  let dateSchedulerIsOpen = false;
+  let dateSchedulerMode = "window";
+  let dateSchedulerMonth = new Date();
+  let dateSchedulerPendingStart = null;
+
+  const dateScheduler = document.createElement("div");
+  dateScheduler.id = "rsa-date-scheduler";
+  dateScheduler.setAttribute("role", "group");
+  dateScheduler.setAttribute("aria-label", "Date schedule");
+  dateScheduler.style.cssText =
+    "display:none;flex-direction:column;gap:5px;background:#111827;border:1px solid #374151;" +
+    "border-radius:4px;padding:8px;color:#d1d5db;font-size:11px;";
+
+  const dateSchedulerTabs = document.createElement("div");
+  dateSchedulerTabs.style.cssText =
+    "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+  const dateSchedulerTabsGroup = document.createElement("div");
+  dateSchedulerTabsGroup.style.cssText = "display:flex;align-items:center;gap:4px;";
+
+  const dateWindowTab = document.createElement("button");
+  dateWindowTab.type = "button";
+  dateWindowTab.id = "rsa-date-tab-window";
+  dateWindowTab.textContent = "Date window";
+  dateWindowTab.setAttribute("aria-pressed", "true");
+
+  const dateExcludeTab = document.createElement("button");
+  dateExcludeTab.type = "button";
+  dateExcludeTab.id = "rsa-date-tab-exclude";
+  dateExcludeTab.textContent = "Excluded days";
+  dateExcludeTab.setAttribute("aria-pressed", "false");
+
+  dateSchedulerTabsGroup.append(dateWindowTab, dateExcludeTab);
+
+  const dateSchedulerDone = document.createElement("button");
+  dateSchedulerDone.type = "button";
+  dateSchedulerDone.id = "rsa-date-scheduler-done";
+  dateSchedulerDone.textContent = "Done";
+  dateSchedulerDone.style.cssText =
+    "background:#1f2937;color:#d1d5db;border:1px solid #4b5563;border-radius:4px;" +
+    "padding:2px 6px;cursor:pointer;font-size:11px;";
+
+  dateSchedulerTabs.append(dateSchedulerTabsGroup, dateSchedulerDone);
+
+  const dateMonthNav = document.createElement("div");
+  dateMonthNav.style.cssText =
+    "display:flex;align-items:center;justify-content:center;gap:8px;";
+  const datePrevMonth = document.createElement("button");
+  datePrevMonth.type = "button";
+  datePrevMonth.id = "rsa-date-prev-month";
+  datePrevMonth.textContent = "‹";
+  datePrevMonth.setAttribute("aria-label", "Previous month");
+  datePrevMonth.style.cssText =
+    "background:#1f2937;color:#f9fafb;border:1px solid #4b5563;border-radius:4px;" +
+    "width:24px;height:22px;padding:0;cursor:pointer;font-size:14px;line-height:1;";
+  const dateMonthLabel = document.createElement("span");
+  dateMonthLabel.id = "rsa-date-month-label";
+  dateMonthLabel.style.cssText =
+    "min-width:130px;text-align:center;color:#f9fafb;font-weight:bold;";
+  const dateNextMonth = document.createElement("button");
+  dateNextMonth.type = "button";
+  dateNextMonth.id = "rsa-date-next-month";
+  dateNextMonth.textContent = "›";
+  dateNextMonth.setAttribute("aria-label", "Next month");
+  dateNextMonth.style.cssText = datePrevMonth.style.cssText;
+  dateMonthNav.append(datePrevMonth, dateMonthLabel, dateNextMonth);
+
+  const dateSchedulerHint = document.createElement("div");
+  dateSchedulerHint.id = "rsa-date-scheduler-hint";
+  dateSchedulerHint.setAttribute("aria-live", "polite");
+  dateSchedulerHint.style.cssText =
+    "min-height:27px;color:#9ca3af;font-size:11px;line-height:1.25;";
+
+  const dateWeekdays = document.createElement("div");
+  dateWeekdays.style.cssText =
+    "display:grid;grid-template-columns:repeat(7,38px);gap:2px;justify-content:center;" +
+    "color:#9ca3af;text-align:center;font-size:10px;";
+  ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach((label) => {
+    const dayLabel = document.createElement("span");
+    dayLabel.textContent = label;
+    dateWeekdays.append(dayLabel);
+  });
+
+  const dateSchedulerGrid = document.createElement("div");
+  dateSchedulerGrid.id = "rsa-date-scheduler-grid";
+  dateSchedulerGrid.setAttribute("aria-label", "Days in selected month");
+  dateSchedulerGrid.style.cssText =
+    "display:grid;grid-template-columns:repeat(7,38px);gap:2px;justify-content:center;";
+
+  const dateSchedulerFooter = document.createElement("div");
+  dateSchedulerFooter.style.cssText =
+    "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+
+  const dateClearExclusionsButton = document.createElement("button");
+  dateClearExclusionsButton.type = "button";
+  dateClearExclusionsButton.id = "rsa-date-clear-exclusions";
+  dateClearExclusionsButton.textContent = "Clear exclusions";
+  dateClearExclusionsButton.style.cssText =
+    "background:#1f2937;color:#d1d5db;border:1px solid #4b5563;border-radius:4px;" +
+    "padding:2px 6px;cursor:pointer;font-size:11px;";
+  dateClearExclusionsButton.style.display = "none";
+
+  const dateSchedulerLegend = document.createElement("div");
+  dateSchedulerLegend.setAttribute("aria-hidden", "true");
+  dateSchedulerLegend.style.cssText =
+    "display:flex;align-items:center;gap:8px;color:#9ca3af;white-space:nowrap;";
+  const includedLegend = document.createElement("span");
+  includedLegend.textContent = "■ In window";
+  includedLegend.style.color = "#4ade80";
+  const excludedLegend = document.createElement("span");
+  excludedLegend.textContent = "■ Excluded";
+  excludedLegend.style.color = "#f87171";
+  dateSchedulerLegend.append(includedLegend, excludedLegend);
+
+  dateSchedulerFooter.append(dateClearExclusionsButton, dateSchedulerLegend);
+  dateScheduler.append(
+    dateSchedulerTabs,
+    dateMonthNav,
+    dateSchedulerHint,
+    dateWeekdays,
+    dateSchedulerGrid,
+    dateSchedulerFooter
+  );
+
+  const hiddenDateFields = document.createElement("div");
+  hiddenDateFields.style.display = "none";
+  hiddenDateFields.append(fromInput, toInput, excludeInput);
+
+  function getCurrentExcludedRanges() {
+    const parsed = parseExcludedDatesInput(excludeInput.value);
+    return parsed.ok ? parsed.ranges : [];
+  }
+
+  function countExcludedDays(ranges) {
+    let total = 0;
+    for (const range of ranges) {
+      const from = parseDateInput(range.from);
+      const to = parseDateInput(range.to);
+      if (!from || !to) continue;
+      const start = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
+      const end = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
+      total += Math.round((end - start) / 86400000) + 1;
+    }
+    return total;
+  }
+
+  function shiftDateInputValue(value, days) {
+    const date = parseDateInput(value);
+    if (!date) return null;
+    date.setDate(date.getDate() + days);
+    return toDateInputValue(date);
+  }
+
+  function toggleExcludedDate(ranges, isoDate) {
+    const wasExcluded = ranges.some(
+      (range) => isoDate >= range.from && isoDate <= range.to
+    );
+    const next = [];
+
+    for (const range of ranges) {
+      if (isoDate < range.from || isoDate > range.to) {
+        next.push(range);
+        continue;
+      }
+      if (isoDate > range.from) {
+        next.push({ from: range.from, to: shiftDateInputValue(isoDate, -1) });
+      }
+      if (isoDate < range.to) {
+        next.push({ from: shiftDateInputValue(isoDate, 1), to: range.to });
+      }
+    }
+
+    if (!wasExcluded) next.push({ from: isoDate, to: isoDate });
+    return mergeExcludedRanges(next.filter((range) => range.from && range.to));
+  }
+
+  function getDateScheduleButtonText() {
+    const arrow = dateSchedulerIsOpen ? "▴" : "▾";
+    if (dateSchedulerPendingStart) {
+      return (
+        `From ${formatDate(parseDateInput(dateSchedulerPendingStart))} ` +
+        `— choose end date ${arrow}`
+      );
+    }
+
+    const from = parseDateInput(fromInput.value);
+    const to = parseDateInput(toInput.value);
+    if (!from || !to) return `Choose dates ${arrow}`;
+
+    const excludedCount = countExcludedDays(getCurrentExcludedRanges());
+    const excludedLabel = excludedCount ? ` · ${excludedCount} excluded` : "";
+    return `${formatDate(from)} – ${formatDate(to)}${excludedLabel} ${arrow}`;
+  }
+
+  function updateDateScheduleButton() {
+    dateScheduleButton.innerText = getDateScheduleButtonText();
+    dateScheduleButton.setAttribute("aria-expanded", String(dateSchedulerIsOpen));
+    dateScheduleButton.style.background = dateSchedulerIsOpen ? "#374151" : "#1f2937";
+  }
+
+  function styleDateSchedulerTab(button, active) {
+    button.setAttribute("aria-pressed", String(active));
+    button.style.cssText =
+      "border-radius:4px;padding:3px 7px;cursor:pointer;font-size:11px;" +
+      (active
+        ? "background:#2563eb;color:#fff;border:1px solid #2563eb;font-weight:bold;"
+        : "background:#111827;color:#d1d5db;border:1px solid #4b5563;");
+  }
+
+  function styleCalendarDayButton(button, state) {
+    const base =
+      "width:38px;height:26px;padding:0;border-radius:3px;box-sizing:border-box;" +
+      "font-family:Arial,sans-serif;font-size:11px;line-height:1;cursor:pointer;";
+    let stateStyle;
+
+    if (state.pending) {
+      stateStyle =
+        "background:#78350f;color:#fef3c7;border:1px solid #fbbf24;font-weight:bold;" +
+        (state.excluded ? "text-decoration:line-through;" : "");
+    } else if (state.excluded) {
+      stateStyle =
+        "background:#7f1d1d;color:#fee2e2;border:1px solid #f87171;font-weight:bold;" +
+        "text-decoration:line-through;" +
+        (state.included ? "box-shadow:inset 0 0 0 2px #22c55e;" : "");
+    } else if (state.included) {
+      stateStyle =
+        "background:#166534;color:#f0fdf4;border:1px solid #22c55e;font-weight:bold;";
+    } else {
+      stateStyle = "background:#111827;color:#e5e7eb;border:1px solid #374151;";
+    }
+
+    button.style.cssText =
+      base +
+      stateStyle +
+      (state.today ? "outline:1px solid #60a5fa;outline-offset:-3px;" : "");
+  }
+
+  function renderDateScheduler() {
+    if (!dateSchedulerIsOpen) return;
+
+    const year = dateSchedulerMonth.getFullYear();
+    const monthIndex = dateSchedulerMonth.getMonth();
+    const fromValue = fromInput.value;
+    const toValue = toInput.value;
+    const excludedRanges = getCurrentExcludedRanges();
+    const todayIso = toDateInputValue(new Date());
+
+    dateMonthLabel.textContent = dateSchedulerMonth.toLocaleDateString("en-IE", {
+      month: "long",
+      year: "numeric"
+    });
+    styleDateSchedulerTab(dateWindowTab, dateSchedulerMode === "window");
+    styleDateSchedulerTab(dateExcludeTab, dateSchedulerMode === "exclude");
+
+    datePrevMonth.disabled = year <= 2000 && monthIndex === 0;
+    dateNextMonth.disabled = year >= 2100 && monthIndex === 11;
+    datePrevMonth.style.opacity = datePrevMonth.disabled ? "0.4" : "1";
+    dateNextMonth.style.opacity = dateNextMonth.disabled ? "0.4" : "1";
+
+    dateClearExclusionsButton.style.display =
+      dateSchedulerMode === "exclude" ? "inline-block" : "none";
+    dateClearExclusionsButton.disabled = excludedRanges.length === 0;
+
+    if (dateSchedulerMode === "exclude") {
+      dateSchedulerHint.textContent =
+        "Click days to exclude or include them individually. Red days are excluded; " +
+        "green days are inside the allowed date window.";
+    } else if (dateSchedulerPendingStart) {
+      dateSchedulerHint.textContent =
+        "Now click the end date. Click the start date again for a one-day window.";
+    } else {
+      dateSchedulerHint.textContent =
+        "Click a start date, then an end date. Both endpoints and all days between them are included.";
+    }
+
+    const hasWindow = !dateSchedulerPendingStart && Boolean(fromValue && toValue);
+    const offset = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
+    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+    const fragment = document.createDocumentFragment();
+
+    for (let i = 0; i < 42; i++) {
+      const dayNumber = i - offset + 1;
+      if (dayNumber < 1 || dayNumber > daysInMonth) {
+        const blank = document.createElement("span");
+        blank.style.cssText = "width:38px;height:26px;";
+        fragment.append(blank);
+        continue;
+      }
+
+      const date = new Date(year, monthIndex, dayNumber);
+      const isoDate = toDateInputValue(date);
+      const pending = dateSchedulerPendingStart === isoDate;
+      const included =
+        hasWindow && isoDate >= fromValue && isoDate <= toValue;
+      const excluded = excludedRanges.some(
+        (range) => isoDate >= range.from && isoDate <= range.to
+      );
+      const today = isoDate === todayIso;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "rsa-cal-day";
+      if (included) button.classList.add("rsa-included");
+      if (excluded) button.classList.add("rsa-excluded");
+      if (pending) button.classList.add("rsa-pending");
+      if (today) button.classList.add("rsa-today");
+      button.textContent = String(dayNumber);
+      button.dataset.date = isoDate;
+
+      const accessibleDate = date.toLocaleDateString("en-IE", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric"
+      });
+      const status = [];
+      if (pending) status.push("start date");
+      else if (included) status.push("included");
+      if (excluded) status.push("excluded");
+      const accessibleLabel = status.length
+        ? `${accessibleDate}, ${status.join(", ")}`
+        : accessibleDate;
+      button.setAttribute("aria-label", accessibleLabel);
+      button.title = accessibleLabel;
+      styleCalendarDayButton(button, { included, excluded, pending, today });
+      button.addEventListener("click", () => {
+        handleDateSchedulerDayClick(isoDate);
+      });
+      fragment.append(button);
+    }
+
+    dateSchedulerGrid.replaceChildren(fragment);
+    updateDateScheduleButton();
+  }
+
+  function openDateScheduler() {
+    dateSchedulerIsOpen = true;
+    dateSchedulerMode = "window";
+    dateSchedulerPendingStart = null;
+
+    const fromDate = parseDateInput(fromInput.value) || new Date();
+    dateSchedulerMonth = new Date(fromDate.getFullYear(), fromDate.getMonth(), 1);
+    dateScheduler.style.display = "flex";
+    renderDateScheduler();
+    clearSettingsError();
+    updateApplyIndicator();
+  }
+
+  function closeDateScheduler() {
+    const wasOpen = dateSchedulerIsOpen;
+    dateSchedulerIsOpen = false;
+    dateSchedulerPendingStart = null;
+    dateScheduler.style.display = "none";
+    updateDateScheduleButton();
+    if (wasOpen) {
+      clearSettingsError();
+      updateApplyIndicator();
+    }
+  }
+
+  function setDateSchedulerMode(mode) {
+    if (dateSchedulerMode === mode) return;
+    dateSchedulerMode = mode;
+    dateSchedulerPendingStart = null;
+    clearSettingsError();
+    updateApplyIndicator();
+    renderDateScheduler();
+  }
+
+  function changeDateSchedulerMonth(delta) {
+    dateSchedulerMonth = new Date(
+      dateSchedulerMonth.getFullYear(),
+      dateSchedulerMonth.getMonth() + delta,
+      1
+    );
+    renderDateScheduler();
+  }
+
+  function handleDateSchedulerDayClick(isoDate) {
+    if (dateSchedulerMode === "window") {
+      if (!dateSchedulerPendingStart) {
+        dateSchedulerPendingStart = isoDate;
+        renderDateScheduler();
+        return;
+      }
+
+      if (isoDate < dateSchedulerPendingStart) {
+        dateSchedulerPendingStart = isoDate;
+        renderDateScheduler();
+        return;
+      }
+
+      fromInput.value = dateSchedulerPendingStart;
+      toInput.value = isoDate;
+      dateSchedulerPendingStart = null;
+      clearSettingsError();
+      updateApplyIndicator();
+      renderDateScheduler();
+      return;
+    }
+
+    const ranges = getCurrentExcludedRanges();
+    excludeInput.value = formatExcludedRanges(toggleExcludedDate(ranges, isoDate));
+    clearSettingsError();
+    updateApplyIndicator();
+    renderDateScheduler();
+  }
+
+  dateScheduleButton.addEventListener("click", () => {
+    if (dateSchedulerIsOpen) closeDateScheduler();
+    else openDateScheduler();
+  });
+  dateSchedulerDone.addEventListener("click", closeDateScheduler);
+  dateWindowTab.addEventListener("click", () => setDateSchedulerMode("window"));
+  dateExcludeTab.addEventListener("click", () => setDateSchedulerMode("exclude"));
+  datePrevMonth.addEventListener("click", () => changeDateSchedulerMonth(-1));
+  dateNextMonth.addEventListener("click", () => changeDateSchedulerMonth(1));
+  dateClearExclusionsButton.addEventListener("click", () => {
+    excludeInput.value = "";
+    clearSettingsError();
+    updateApplyIndicator();
+    renderDateScheduler();
+  });
 
   const zoomOutInput = document.createElement("input");
   zoomOutInput.id = "rsa-zoom-out-clicks";
@@ -2395,6 +2823,7 @@
 
   function setOptionsCollapsed(collapsed) {
     optionsCollapsed = collapsed;
+    if (collapsed) closeDateScheduler();
     settingsBody.style.display = collapsed ? "none" : "flex";
     optionsToggleBtn.innerText = collapsed ? "Options ▾" : "Hide options ▴";
     optionsToggleBtn.title = collapsed
@@ -2551,6 +2980,7 @@
       fromInput,
       toInput,
       excludeInput,
+      dateScheduleButton,
       zoomOutInput,
       minDelayInput,
       maxDelayInput
@@ -2566,6 +2996,8 @@
 
   function isSettingsFormDirty() {
     const draft = getCentreDraftFromInputs();
+
+    if (dateSchedulerPendingStart) return true;
 
     return (
       draft.centre !== settings.centre ||
@@ -2660,6 +3092,15 @@
 
   function readSettingsFromInputs() {
     updateCentreModeUi();
+
+    if (dateSchedulerPendingStart) {
+      dateScheduleButton.style.borderColor = "#fbbf24";
+      return {
+        ok: false,
+        message: "Choose the end date for the date window."
+      };
+    }
+
     const draft = getCentreDraftFromInputs();
     const { centre, centreMode, customCentres } = draft;
     const from = fromInput.value;
@@ -2703,6 +3144,8 @@
     fromInput.style.borderColor = fromDate ? "#4b5563" : "#ef4444";
     toInput.style.borderColor = toDate ? "#4b5563" : "#ef4444";
     excludeInput.style.borderColor = excludeResult.ok ? "#4b5563" : "#ef4444";
+    dateScheduleButton.style.borderColor =
+      fromDate && toDate ? "#4b5563" : "#ef4444";
     zoomOutInput.style.borderColor = zoomOutValid ? "#4b5563" : "#ef4444";
     minDelayInput.style.borderColor = minValid ? "#4b5563" : "#ef4444";
     maxDelayInput.style.borderColor = maxValid ? "#4b5563" : "#ef4444";
@@ -2842,6 +3285,7 @@
     minDelayInput.value = String(settings.minDelaySec);
     maxDelayInput.value = String(settings.maxDelaySec);
     updateAutoReloadUi();
+    closeDateScheduler();
     const excludedTitle = settings.excludedRanges.length
       ? ` · excluding ${formatExcludedRanges(settings.excludedRanges)}`
       : "";
@@ -3087,15 +3531,13 @@
   settingsRow.addEventListener("keydown", handleSettingsKeydown);
   scheduleRow.addEventListener("keydown", handleSettingsKeydown);
   customCentresPanel.addEventListener("keydown", handleSettingsKeydown);
-  excludeRow.addEventListener("keydown", handleSettingsKeydown);
 
   syncSettingsUi();
   setUiRunning(false);
 
   settingsRow.append(
     createFieldLabel("Centre", centreControl),
-    createFieldLabel("From", fromInput),
-    createFieldLabel("To", toInput),
+    createFieldLabel("Dates", dateScheduleButton),
     applyBtn
   );
   scheduleRow.append(
@@ -3103,17 +3545,14 @@
     reloadRangeGroup,
     createFieldLabel("Map zoom-out steps", zoomOutInput)
   );
-  const excludeLabel = createFieldLabel("Exclude dates", excludeInput);
-  excludeLabel.style.flex = "1 1 300px";
-  excludeLabel.style.minWidth = "0";
-  excludeRow.append(excludeLabel);
   controlsRow.append(toggleBtn, testSoundBtn, optionsToggleBtn, statusText);
   settingsBody.append(
     settingsRow,
-    excludeRow,
+    dateScheduler,
     customCentresPanel,
     scheduleRow,
-    settingsError
+    settingsError,
+    hiddenDateFields
   );
   panel.append(settingsBody, controlsRow);
   document.body.appendChild(panel);
