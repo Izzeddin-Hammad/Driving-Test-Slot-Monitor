@@ -3,6 +3,7 @@
 An **unofficial Chrome extension** that watches MyRoadSafety driving-test availability in a logged-in browser session and notifies you when a matching slot appears.
 
 **Version:** 2.3
+
 **Status:** Personal, experimental project — not published on the Chrome Web Store.
 
 > **Disclaimer:** This project is not affiliated with, endorsed by, or approved by the Road Safety Authority (RSA). MyRoadSafety is an RSA service. This extension does not bypass login, queues, verification or anti-bot protections. Review RSA's terms of use before using it. Use at your own risk.
