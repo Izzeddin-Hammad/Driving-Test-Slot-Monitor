@@ -1173,7 +1173,13 @@
         ".cdk-overlay-container a, .cdk-overlay-container mat-option"
       )
     );
-    return items.find((el) => /\bmore\s+locations\b/i.test(getElementLabel(el))) || null;
+    return (
+      items.find(
+        (el) =>
+          isElementVisible(el) &&
+          /\bmore\s+locations\b/i.test(getElementLabel(el))
+      ) || null
+    );
   }
 
   function findViewMapClickable() {
@@ -1182,7 +1188,11 @@
         "app-map-view span, mat-dialog-container span, [role='dialog'] span"
       )
     );
-    const labelSpan = spans.find((span) => normalizeText(span.textContent).toLowerCase() === "view map");
+    const labelSpan = spans.find(
+      (span) =>
+        isElementVisible(span) &&
+        normalizeText(span.textContent).toLowerCase() === "view map"
+    );
     if (labelSpan) {
       return (
         labelSpan.closest("button, a, [role='button']") ||
@@ -1199,13 +1209,39 @@
         "[role='dialog'] [role='button']"
       )
     );
-    return clickables.find((el) => /^view map$/i.test(getElementLabel(el))) || null;
+    return (
+      clickables.find(
+        (el) =>
+          isElementVisible(el) && /^view map$/i.test(getElementLabel(el))
+      ) || null
+    );
   }
 
   function findLocationPanelOpened() {
+    return Array.from(
+      document.querySelectorAll("mat-dialog-container, app-map-view")
+    ).some((element) => isElementVisible(element));
+  }
+
+  function getOpenMapRoot() {
+    const mapView = Array.from(document.querySelectorAll("app-map-view")).find(
+      (element) => isElementVisible(element)
+    );
+    if (mapView) {
+      return (
+        mapView.closest("mat-dialog-container, [role='dialog']") || mapView
+      );
+    }
+
+    const dialogs = Array.from(
+      document.querySelectorAll("mat-dialog-container, [role='dialog']")
+    );
     return (
-      document.querySelector("mat-dialog-container") ||
-      document.querySelector("app-map-view")
+      dialogs.find(
+        (dialog) =>
+          isElementVisible(dialog) &&
+          Boolean(dialog.querySelector("app-map-view, app-map-dialog"))
+      ) || null
     );
   }
 
@@ -1316,7 +1352,7 @@
       if (is404ErrorPage()) return "ON_404";
       if (isPageLoading()) return null;
 
-      if (!hasAvailabilityEntries()) return null;
+      if (!hasAvailabilityEntries(getOpenMapRoot() || document)) return null;
       if (cardsSeenAt === null) cardsSeenAt = Date.now();
 
       const hasPins = Boolean(document.querySelector("app-map-view img[src*='-dot.png']"));
@@ -1373,15 +1409,19 @@
   //   </p>
   // Using the .date label lets the monitor work without depending on the old
   // button.mat-card / h5 structure or on where the card is positioned.
-  function getAvailabilityDateLabels() {
-    return Array.from(document.querySelectorAll(DATE_LABEL_SELECTOR))
-      .filter((label) => DATE_LABEL_TEXT_REGEX.test(normalizeText(label.textContent)));
+  function getAvailabilityDateLabels(root = document) {
+    return Array.from(root.querySelectorAll(DATE_LABEL_SELECTOR))
+      .filter(
+        (label) =>
+          isElementVisible(label) &&
+          DATE_LABEL_TEXT_REGEX.test(normalizeText(label.textContent))
+      );
   }
 
-  function hasAvailabilityEntries() {
+  function hasAvailabilityEntries(root = document) {
     return Boolean(
-      document.querySelector(`${CARD_SELECTOR}, ${CARD_FALLBACK_SELECTOR}`)
-    ) || getAvailabilityDateLabels().length > 0;
+      root.querySelector(`${CARD_SELECTOR}, ${CARD_FALLBACK_SELECTOR}`)
+    ) || getAvailabilityDateLabels(root).length > 0;
   }
 
   function getEntryNameCandidates(entry) {
@@ -1405,6 +1445,9 @@
   }
 
   function findEntryMatch(entry) {
+    if (!isElementVisible(entry)) return null;
+    if (isControlDisabled(getEntryClickTarget(entry))) return null;
+
     const fullText = normalizeText(entry.innerText || entry.textContent);
     if (!fullText) return null;
 
@@ -1458,9 +1501,9 @@
     return contexts;
   }
 
-  function getEntryContainers() {
-    const primaryCards = Array.from(document.querySelectorAll(CARD_SELECTOR));
-    const fallbackCards = Array.from(document.querySelectorAll(CARD_FALLBACK_SELECTOR))
+  function getEntryContainers(root = document) {
+    const primaryCards = Array.from(root.querySelectorAll(CARD_SELECTOR));
+    const fallbackCards = Array.from(root.querySelectorAll(CARD_FALLBACK_SELECTOR))
       .filter((card) => !card.closest(CARD_SELECTOR));
     const entries = [];
 
@@ -1472,14 +1515,14 @@
 
     // RSA's newer markup may not use the old card classes. Inspect the
     // paragraph/card around each "Next available date" label too.
-    for (const label of getAvailabilityDateLabels()) {
+    for (const label of getAvailabilityDateLabels(root)) {
       if (label.closest(CARD_SELECTOR) || label.closest(CARD_FALLBACK_SELECTOR)) {
         continue;
       }
       getEntryContextsForDateLabel(label).forEach(add);
     }
 
-    return entries;
+    return entries.filter((entry) => isElementVisible(entry));
   }
 
   function getEntryClickTarget(entry) {
@@ -1505,6 +1548,36 @@
     );
   }
 
+  function isElementVisible(element) {
+    if (!element || !element.isConnected) return false;
+
+    if (typeof element.checkVisibility === "function") {
+      try {
+        if (
+          !element.checkVisibility({
+            checkOpacity: true,
+            checkVisibilityCSS: true
+          })
+        ) {
+          return false;
+        }
+      } catch (err) {
+        // Older Chromium builds may not understand the options object.
+      }
+    }
+
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 && rect.height <= 0) return false;
+
+    const style = window.getComputedStyle(element);
+    return (
+      style.display !== "none" &&
+      style.visibility !== "hidden" &&
+      style.visibility !== "collapse" &&
+      Number.parseFloat(style.opacity || "1") !== 0
+    );
+  }
+
   function isEntrySelected(entry) {
     const target = getEntryClickTarget(entry);
     if (!target) return false;
@@ -1523,26 +1596,35 @@
       )
     );
 
-    return controls.find((control) =>
-      /\b(?:select|choose)\s+(?:test\s+)?cent(?:re|er)\b/i.test(getElementLabel(control))
-    ) || null;
+    return (
+      controls.find(
+        (control) =>
+          isElementVisible(control) &&
+          /\b(?:select|choose)\s+(?:test\s+)?cent(?:re|er)\b/i.test(
+            getElementLabel(control)
+          )
+      ) || null
+    );
   }
 
   function findCloseButton(scope) {
     const controls = Array.from(
       scope.querySelectorAll("button, a, [role='button']")
     );
-    return controls.find((control) =>
-      /\bclose(?:\s+modal)?\b/i.test(getElementLabel(control))
-    ) || null;
+    return (
+      controls.find(
+        (control) =>
+          isElementVisible(control) &&
+          /\bclose(?:\s+modal)?\b/i.test(getElementLabel(control))
+      ) || null
+    );
   }
 
   function findTargetEntry(root = document, targetName = getSinglePreselectCentre()) {
     const targetKey = getCentreKey(targetName);
     if (!targetKey) return null;
 
-    for (const entry of getEntryContainers()) {
-      if (root !== document && !root.contains(entry)) continue;
+    for (const entry of getEntryContainers(root)) {
       if (getEntryNameCandidates(entry).some((name) => getCentreKey(name) === targetKey)) {
         return entry;
       }
@@ -1553,8 +1635,8 @@
   // Try to highlight the chosen centre in the RSA chooser. This clicks only the
   // centre result; the dialog's "Select centre" confirmation is still left
   // until a matching slot is found.
-  function preselectTargetCentre() {
-    const entry = findTargetEntry();
+  function preselectTargetCentre(root = document) {
+    const entry = findTargetEntry(root);
     if (!entry) return false;
     if (isEntrySelected(entry)) return true;
 
@@ -1565,7 +1647,123 @@
     return true;
   }
 
-  async function selectCentreForEntry(entry, serial = null, waitMs = 2500) {
+  function isDialogStillOpen(dialogScope) {
+    return Boolean(
+      dialogScope && dialogScope.isConnected && isElementVisible(dialogScope)
+    );
+  }
+
+  async function waitForDialogClose(dialogScope, waitMs = 4000) {
+    if (!dialogScope) return true;
+    return Boolean(
+      await waitFor(
+        () => !isDialogStillOpen(dialogScope),
+        waitMs,
+        100,
+        null
+      )
+    );
+  }
+
+  async function revealSlotCalendar(foundLabel) {
+    await sleep(250);
+    const calendar = document.querySelector("app-booking-form-slots-calendar");
+    if (!calendar) return false;
+
+    calendar.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    updateStatus(`${foundLabel} — choose a slot`);
+    return true;
+  }
+
+  async function closeChooserForSelectedCentre(entry, dialogScope, confirmSelection) {
+    if (!isEntrySelected(entry) || !dialogScope) return false;
+
+    const closeButton = findCloseButton(dialogScope);
+    if (!closeButton || isControlDisabled(closeButton)) return false;
+
+    closeButton.click();
+    if (confirmSelection) {
+      await waitForDialogClose(dialogScope, 2500);
+    }
+    return "closed";
+  }
+
+  function watchMultiCentreChooser(dialogScope, matches, foundLabel) {
+    if (!dialogScope) return;
+    let handling = false;
+    let revealed = false;
+    let closeWatcher = null;
+
+    const revealOnce = async () => {
+      if (revealed) return;
+      revealed = true;
+      if (closeWatcher !== null) window.clearInterval(closeWatcher);
+      await revealSlotCalendar(foundLabel);
+    };
+
+    closeWatcher = window.setInterval(() => {
+      if (!isDialogStillOpen(dialogScope)) {
+        void revealOnce();
+      }
+    }, 250);
+
+    const onPointerDown = (event) => {
+      if (handling || !isDialogStillOpen(dialogScope)) return;
+
+      const target = event.target?.closest?.(
+        "button, a, [role='button'], input[type='button'], input[type='submit']"
+      );
+      if (
+        !target ||
+        !isElementVisible(target) ||
+        !/\b(?:select|choose)\s+(?:test\s+)?cent(?:re|er)\b/i.test(
+          getElementLabel(target)
+        ) ||
+        !isControlDisabled(target) ||
+        !matches.some((match) => isEntrySelected(match.card))
+      ) {
+        return;
+      }
+
+      // RSA disables Select Centre when the chosen centre is already the
+      // current one. Its button does not fire a click event while disabled,
+      // so listen for the pointer press and close the chooser for the user.
+      handling = true;
+      window.setTimeout(async () => {
+        if (!isDialogStillOpen(dialogScope)) return;
+        const selectedMatch = matches.find((match) => isEntrySelected(match.card));
+        if (!selectedMatch) {
+          handling = false;
+          return;
+        }
+        const button = findSelectCentreButton(dialogScope);
+        if (button && !isControlDisabled(button)) {
+          handling = false;
+          return;
+        }
+
+        const closed = await closeChooserForSelectedCentre(
+          selectedMatch.card,
+          dialogScope,
+          true
+        );
+        if (closed) {
+          await revealOnce();
+        } else {
+          handling = false;
+        }
+      }, 500);
+    };
+
+    dialogScope.addEventListener("pointerdown", onPointerDown, true);
+  }
+
+  async function selectCentreForEntry(
+    entry,
+    serial = null,
+    waitMs = 2500,
+    { confirmSelection = false } = {}
+  ) {
     if (!entry) return false;
 
     const dialogScope = entry.closest(
@@ -1593,18 +1791,33 @@
 
     if (button) {
       button.click();
-      return "selected";
+      if (!confirmSelection) return "selected";
+
+      if (await waitForDialogClose(dialogScope, 4000)) return "selected";
+
+      // A click can occasionally be processed without the chooser closing.
+      // Retry once if RSA's button is still enabled; otherwise leave the
+      // chooser in place so the user can finish the selection.
+      const retryButton = findSelectCentreButton(scope);
+      if (
+        retryButton &&
+        isElementVisible(retryButton) &&
+        !isControlDisabled(retryButton)
+      ) {
+        retryButton.click();
+        if (await waitForDialogClose(dialogScope, 4000)) return "selected";
+      }
+      return "no-transition";
     }
 
     // If the target is already the current RSA centre, "Select centre" stays
-    // disabled. Close the chooser instead so monitoring can continue.
-    if (isEntrySelected(entry) && dialogScope) {
-      const closeButton = findCloseButton(dialogScope);
-      if (closeButton && !isControlDisabled(closeButton)) {
-        closeButton.click();
-        return "closed";
-      }
-    }
+    // disabled. Close the chooser instead.
+    const closed = await closeChooserForSelectedCentre(
+      entry,
+      dialogScope,
+      confirmSelection
+    );
+    if (closed) return closed;
 
     return false;
   }
@@ -1616,7 +1829,7 @@
 
     const dialogs = Array.from(
       document.querySelectorAll("mat-dialog-container, [role='dialog']")
-    );
+    ).filter((dialog) => isElementVisible(dialog));
 
     for (const dialog of dialogs) {
       if (!findSelectCentreButton(dialog)) continue;
@@ -1634,8 +1847,8 @@
     return false;
   }
 
-  function scanCentresInDialog() {
-    const entries = getEntryContainers();
+  function scanCentresInDialog(root = document) {
+    const entries = getEntryContainers(root);
     rememberSeenCentres(entries);
 
     const matches = [];
@@ -1673,6 +1886,7 @@
   // centre cannot be missed just because its card arrives a moment later.
   async function scanForMatches(serial) {
     const deadline = Date.now() + SCAN_SETTLE_MS;
+    const scanRoot = getOpenMapRoot() || document;
     let preselected = !getSinglePreselectCentre();
 
     while (isCurrent(serial)) {
@@ -1682,14 +1896,14 @@
       // searches leave the chooser untouched until there is a match.
       if (!preselected) {
         try {
-          preselected = preselectTargetCentre();
+          preselected = preselectTargetCentre(scanRoot);
         } catch (err) {
           console.warn("[RSA Monitor] Could not preselect centre in RSA dialog:", err);
           preselected = true;
         }
       }
 
-      const matches = scanCentresInDialog();
+      const matches = scanCentresInDialog(scanRoot);
       if (matches.length > 0) return matches;
       if (Date.now() >= deadline) break;
       await sleep(SCAN_POLL_MS);
@@ -1890,6 +2104,13 @@
             console.log(
               "[RSA Monitor] Multiple centres matched. Pick the result you want and click Select Centre."
             );
+            watchMultiCentreChooser(
+              matches[0].card.closest(
+                "mat-dialog-container, [role='dialog'], .cdk-overlay-pane"
+              ),
+              matches,
+              foundLabel
+            );
             return;
           }
 
@@ -1900,12 +2121,21 @@
             const selectionResult = await selectCentreForEntry(
               matches[0].card,
               null,
-              2500
+              5000,
+              { confirmSelection: true }
             );
             if (selectionResult === "selected") {
               console.log("[RSA Monitor] Centre selected in RSA dialog.");
+              await revealSlotCalendar(foundLabel);
             } else if (selectionResult === "closed") {
               console.log("[RSA Monitor] Centre was already current; chooser closed.");
+              await revealSlotCalendar(foundLabel);
+            } else {
+              console.warn(
+                "[RSA Monitor] Could not confirm the Select Centre step. " +
+                  "The centre chooser was left open."
+              );
+              updateStatus(`${foundLabel} — click Select Centre`);
             }
           } catch (err) {
             console.warn("[RSA Monitor] Could not select centre automatically:", err);

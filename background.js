@@ -177,7 +177,14 @@ async function notifySlotFound(tabId, message) {
     body = `${preview}${matches.length > 4 ? ` · +${matches.length - 4} more` : ""}. Open the tab to choose one.`;
   }
 
-  await chrome.storage.local.set({ [KEYS.alertTabId]: tabId });
+  // A match ends the monitoring session. Clear the monitored-tab state in the
+  // same write as the alert so a reload or any queued action cannot
+  // automatically resume and alert on the same slot again.
+  await chrome.storage.local.set({
+    [KEYS.monitoredTabId]: null,
+    [KEYS.reopenTries]: 0,
+    [KEYS.alertTabId]: tabId
+  });
 
   let notified = false;
   try {

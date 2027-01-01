@@ -2,7 +2,7 @@
 
 An **unofficial Chrome extension** that watches MyRoadSafety driving-test availability in a logged-in browser session and notifies you when a matching slot appears.
 
-**Version:** 2.3
+**Version:** 2.4
 
 **Status:** Personal, experimental project — not published on the Chrome Web Store.
 
@@ -25,6 +25,7 @@ The extension helps you **notice** availability. It does **not** complete a book
 - **Stops on a match** — monitoring stops when a qualifying slot is found.
   - With exactly one matching centre, it selects that centre and clicks **Select Centre**.
   - With several matching centres, it highlights them and leaves the chooser open for you to pick.
+  - After the chooser closes, it scrolls the appointment-slot calendar into view.
 - **Recovery flows** — handles RSA's portal home and 404 pages by navigating back through the normal booking flow.
 - **Persistent settings** — centre choices, dates, reload range, zoom steps and auto-reload state survive page reloads.
 - **Compact control panel** — starts collapsed; click **Options** to open the settings. Starting monitoring folds the settings away. The expanded/collapsed preference is remembered.
@@ -83,6 +84,9 @@ Firefox is not supported by the current Manifest V3 build.
 - A notification and sound alert are triggered.
 - If **one centre** matched, its card is selected and **Select Centre** is clicked.
 - If **more than one centre** matched, the chooser stays open and every matching centre is highlighted. Pick the one you want and click **Select Centre**.
+- Hidden and disabled result cards are ignored.
+- If **Select Centre** is disabled because that centre is already the current RSA centre, the extension closes the chooser and scrolls to the slot list. In a multi-centre result this happens when you press the disabled button while a matching centre is selected.
+- After a centre is selected, the appointment-slot calendar is scrolled into view. In the automatic single-centre flow, if the chooser does not respond to the click, the extension retries once and otherwise leaves it open with a prompt to press **Select Centre**.
 
 From there, choose the appointment and complete the RSA booking normally.
 
@@ -121,8 +125,9 @@ If you add a licence server, analytics or any other network service in future, u
 
 ## How it works
 
-- `content.js` is injected into `myroadsafety.rsa.ie`. It builds the control panel, walks the booking flow, opens the locations/map chooser, zooms the map, scans the rendered centre cards for a date inside the selected window that is not inside an excluded range, highlights results and alerts you.
+- `content.js` is injected into `myroadsafety.rsa.ie`. It builds the control panel, walks the booking flow, opens the locations/map chooser, zooms the map, scans the visible result cards for a date inside the selected window that is not inside an excluded range, highlights results and alerts you.
 - `background.js` is the Manifest V3 service worker. It keeps track of which tab is being monitored, shows desktop notifications, focuses the tab when a notification is clicked, and handles tab cleanup and recovery navigation.
+- When a match is reported, the background worker clears the monitored-tab state in the same write as the alert so a reload cannot auto-resume and alert on the same slot again.
 - Settings are validated and normalised, with a small migration for earlier reload defaults. A set of small state checks and retry/recovery paths keeps the navigation loop moving through Angular page transitions.
 - A short inline Blob Web Worker provides countdown timers that are less affected by background-tab timer throttling; page timers are used as a fallback.
 - There is no build step or third-party dependency. The source in this repository is exactly what the browser loads.
@@ -150,7 +155,7 @@ If you add a licence server, analytics or any other network service in future, u
   ```
 
 - After changing code, reload the extension from the extensions page and refresh the MyRoadSafety tab.
-- There is currently no checked-in automated test suite, CI configuration or release packaging. Local Playwright/Chrome-for-Testing fixtures were used during development to exercise the search modes, settings persistence, zoom steps, excluded date ranges, custom centres and the compact panel.
+- There is currently no checked-in automated test suite, CI configuration or release packaging. Local Playwright/Chrome-for-Testing fixtures were used during development to exercise the search modes, settings persistence, zoom steps, excluded date ranges, custom centres, the compact panel and the Select Centre handoff.
 
 ## Responsible use
 
