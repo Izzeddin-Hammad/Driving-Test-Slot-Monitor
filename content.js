@@ -104,6 +104,9 @@
   const SCAN_SETTLE_MS = 3000;     // Keep rescanning after zoom while cards refresh
   const SCAN_POLL_MS = 200;
   const MENU_RETRY_MS = 600;       // Avoid hammering an already-clicked RSA control
+  const MAP_CARD_STABLE_MS = 1000; // Require the centre-card list to stop changing
+  const MAP_CARD_FALLBACK_SETTLE_MS = 3000;
+  const MIN_MAP_CARDS = 2;         // One card is an incomplete map/card list
 
   const PANEL_ID = "rsa-slot-monitor-panel";
   const CARD_SELECTOR = "app-slot-list-view button.mat-card";
@@ -132,6 +135,9 @@
   let countdownGeneration = 0;
   let runSerial = 0;
   let activeCheckSerial = null;
+  let hiddenTabPaused = false;
+  let hiddenPauseInterruptedCheck = false;
+  let loginWatchTimer = null;
   let audioContext = null;
   let settings = { ...DEFAULT_SETTINGS };
   let startPending = false;
@@ -796,6 +802,23 @@
     return /^\/portal\/home\/?$/i.test(location.pathname || "");
   }
 
+  function isLoginPage() {
+    const path = location.pathname || "";
+    if (/^\/(?:home\/)?login(?:[/?#]|$)/i.test(path)) return true;
+
+    // Fallback for an alternate login route. Never treat a portal page with a
+    // modal overlay as a login page just because it contains a password field.
+    if (
+      document.querySelector(
+        "app-booking, app-booking-new, app-my-goals, app-my-goal, app-portal-home"
+      ) ||
+      document.querySelector("button#button3")
+    ) {
+      return false;
+    }
+    return Boolean(document.querySelector("input[type='password']"));
+  }
+
   function is404ErrorPage() {
     const title = (document.title || "").toLowerCase();
     const path = (location.pathname || "").toLowerCase();
@@ -1070,6 +1093,7 @@
     updateStatus("Waiting for page…");
 
     const initialView = await waitFor(() => {
+      if (isLoginPage()) return "LOGIN_REQUIRED";
       if (is404ErrorPage()) return "ON_404";
       if (isPageLoading()) return null;
       if (isOnBookingPage() && getLocationButton()) return "ON_BOOKING";
@@ -1080,6 +1104,7 @@
     }, 20000, 100, serial);
 
     if (!isCurrent(serial)) return "CANCELLED";
+    if (initialView === "LOGIN_REQUIRED" || isLoginPage()) return "LOGIN_REQUIRED";
     if (!initialView) {
       if (is404ErrorPage()) return "ON_404";
       if (isPortalHomeRoute()) return "ON_PORTAL_HOME";
@@ -1108,6 +1133,7 @@
       let lastClickAt = 0;
 
       while (Date.now() < deadline && isCurrent(serial)) {
+        if (isLoginPage()) return "LOGIN_REQUIRED";
         if (is404ErrorPage()) return "ON_404";
         if (isOnMyGoalDetail() || isOnBookingPage()) break;
 
@@ -1132,6 +1158,7 @@
         serial
       );
       if (!isCurrent(serial)) return "CANCELLED";
+      if (isLoginPage()) return "LOGIN_REQUIRED";
     }
 
     // Step B: On the Category B goal page, click "Book a driving test".
@@ -1141,6 +1168,7 @@
       let lastClickAt = 0;
 
       while (Date.now() < deadline && isCurrent(serial)) {
+        if (isLoginPage()) return "LOGIN_REQUIRED";
         if (is404ErrorPage()) return "ON_404";
         if (isOnBookingPage() && getLocationButton()) break;
 
@@ -1158,11 +1186,13 @@
       }
 
       if (!isCurrent(serial)) return "CANCELLED";
+      if (isLoginPage()) return "LOGIN_REQUIRED";
     }
 
     // Step C: Confirm that the booking page's location button is ready.
     updateStatus("Waiting for booking page…");
     const ready = await waitFor(() => {
+      if (isLoginPage()) return "LOGIN_REQUIRED";
       if (is404ErrorPage()) return "ON_404";
       if (isPageLoading()) return null;
       const btn = getLocationButton();
@@ -1170,6 +1200,7 @@
     }, 15000, 100, serial);
 
     if (!isCurrent(serial)) return "CANCELLED";
+    if (ready === "LOGIN_REQUIRED" || isLoginPage()) return "LOGIN_REQUIRED";
     if (ready === "ON_404") return "ON_404";
     if (ready === "READY") return "ON_BOOKING";
 
@@ -1263,8 +1294,11 @@
   }
 
   async function openMoreLocationsThenViewMap(serial) {
+    if (isLoginPage()) return "LOGIN_REQUIRED";
+
     const navStatus = await ensureOnBookingPage(serial);
     if (!isCurrent(serial)) return "CANCELLED";
+    if (navStatus === "LOGIN_REQUIRED") return "LOGIN_REQUIRED";
     if (navStatus !== "ON_BOOKING") return navStatus;
 
     // The booking page loaded cleanly, so a new 404 streak starts from zero.
@@ -1282,6 +1316,7 @@
     let lastLocationClickAt = 0;
 
     while (Date.now() < menuDeadline && isCurrent(serial)) {
+      if (isLoginPage()) return "LOGIN_REQUIRED";
       if (is404ErrorPage()) return "ON_404";
       if (isOnMyGoalsList() || isOnMyGoalDetail()) return "RETRY_NAV";
 
@@ -1309,6 +1344,7 @@
     const dialogDeadline = Date.now() + 12000;
     let lastMoreLocationsClickAt = 0;
     while (Date.now() < dialogDeadline && isCurrent(serial)) {
+      if (isLoginPage()) return "LOGIN_REQUIRED";
       if (is404ErrorPage()) return "ON_404";
       if (findLocationPanelOpened()) break;
 
@@ -1334,6 +1370,7 @@
     const mapDeadline = Date.now() + 15000;
     let lastViewMapClickAt = 0;
     while (Date.now() < mapDeadline && isCurrent(serial)) {
+      if (isLoginPage()) return "LOGIN_REQUIRED";
       if (is404ErrorPage()) return "ON_404";
       if (document.querySelector("app-map-view .gm-style")) break;
 
@@ -1350,6 +1387,7 @@
     }
 
     if (!isCurrent(serial)) return "CANCELLED";
+    if (isLoginPage()) return "LOGIN_REQUIRED";
     if (is404ErrorPage()) return "ON_404";
     if (!document.querySelector("app-map-view .gm-style")) return false;
 
@@ -1359,25 +1397,53 @@
     updateStatus("Zooming map out…");
     await zoomOutMap(serial, settings.zoomOutClicks);
     if (!isCurrent(serial)) return "CANCELLED";
+    if (isLoginPage()) return "LOGIN_REQUIRED";
 
-    // Step 4: Wait for the map's loading bar to clear and the card list to
-    // populate. Pins are awaited as an extra settling signal but are not
-    // mandatory, because a marker image rename should not stop monitoring.
+    // Step 4: Wait for the map canvas to be present, the loading bar to clear
+    // and the centre-card list to settle. A single card (or a map that has
+    // lost its .gm-style subtree) is an incomplete map view, not a full scan.
+    // Pins are an extra settling signal but are not mandatory, because a
+    // marker image rename should not stop monitoring.
     updateStatus("Waiting for map data…");
-    let cardsSeenAt = null;
+    let lastCardCount = 0;
+    let cardCountStableSince = 0;
     const mapReady = await waitFor(() => {
+      if (isLoginPage()) return "LOGIN_REQUIRED";
       if (is404ErrorPage()) return "ON_404";
       if (isPageLoading()) return null;
 
-      if (!hasAvailabilityEntries(getOpenMapRoot() || document)) return null;
-      if (cardsSeenAt === null) cardsSeenAt = Date.now();
+      if (!document.querySelector("app-map-view .gm-style")) {
+        lastCardCount = 0;
+        cardCountStableSince = 0;
+        return null;
+      }
+
+      const root = getOpenMapRoot() || document;
+      if (!hasAvailabilityEntries(root)) return null;
+
+      const cardCount = getEntryContainers(root).length;
+      if (cardCount < MIN_MAP_CARDS) {
+        lastCardCount = 0;
+        cardCountStableSince = 0;
+        return null;
+      }
+
+      if (cardCount !== lastCardCount) {
+        lastCardCount = cardCount;
+        cardCountStableSince = Date.now();
+        return null;
+      }
+
+      const stableFor = Date.now() - cardCountStableSince;
+      if (stableFor < MAP_CARD_STABLE_MS) return null;
 
       const hasPins = Boolean(document.querySelector("app-map-view img[src*='-dot.png']"));
-      if (hasPins) return "READY";
-      return Date.now() - cardsSeenAt > 2000 ? "READY" : null;
+      if (hasPins || stableFor >= MAP_CARD_FALLBACK_SETTLE_MS) return "READY";
+      return null;
     }, 20000, 100, serial);
 
     if (!isCurrent(serial)) return "CANCELLED";
+    if (mapReady === "LOGIN_REQUIRED" || isLoginPage()) return "LOGIN_REQUIRED";
     if (mapReady === "ON_404") return "ON_404";
     if (mapReady === "READY") {
       await sleep(100);
@@ -2027,6 +2093,85 @@
     return true;
   }
 
+  function stopLoginWatch() {
+    if (loginWatchTimer !== null) {
+      clearInterval(loginWatchTimer);
+      loginWatchTimer = null;
+    }
+  }
+
+  function pauseForLogin() {
+    if (!isRunning) return;
+
+    clearCountdown();
+    stopLoginWatch();
+    runSerial++;
+    activeCheckSerial = null;
+    hiddenTabPaused = false;
+    hiddenPauseInterruptedCheck = false;
+    setUiRunning(true);
+    updateStatus("Paused — RSA login required");
+
+    // Never reload RSA's login page. If login happens inside the SPA, resume
+    // when the login form disappears. A full-page login redirect is picked up
+    // by the normal auto-resume code on the new page.
+    const wakeSerial = runSerial;
+    loginWatchTimer = window.setInterval(() => {
+      if (!isRunning || wakeSerial !== runSerial) {
+        stopLoginWatch();
+        return;
+      }
+      if (document.hidden || isPageLoading() || isLoginPage()) return;
+
+      stopLoginWatch();
+      runSerial++;
+      updateStatus("Resuming…");
+      checkOnceThenScheduleReload(runSerial);
+    }, 1000);
+  }
+
+  function pauseForHiddenTab() {
+    if (!isRunning || document.visibilityState !== "hidden") return;
+    // A login pause is already inert and must keep its watcher/status.
+    if (loginWatchTimer !== null) return;
+
+    hiddenPauseInterruptedCheck = activeCheckSerial !== null;
+    hiddenTabPaused = true;
+    runSerial++;
+    activeCheckSerial = null;
+    clearCountdown();
+    setUiRunning(true);
+    updateStatus("Paused — tab hidden");
+  }
+
+  function resumeFromHiddenTab() {
+    if (!isRunning || document.visibilityState === "hidden") return;
+    if (loginWatchTimer !== null || !hiddenTabPaused) return;
+
+    hiddenTabPaused = false;
+    const needsFreshPage = hiddenPauseInterruptedCheck;
+    hiddenPauseInterruptedCheck = false;
+
+    // RSA's map and Angular menus do not settle reliably while hidden. If a
+    // check was interrupted, start from a clean page instead of continuing
+    // with a half-open menu/map.
+    if (needsFreshPage) {
+      updateStatus("Reloading…");
+      location.reload();
+      return;
+    }
+
+    runSerial++;
+    updateStatus("Resuming…");
+    checkOnceThenScheduleReload(runSerial);
+  }
+
+  function clearPauseState() {
+    stopLoginWatch();
+    hiddenTabPaused = false;
+    hiddenPauseInterruptedCheck = false;
+  }
+
   async function finishCheckWithoutMatch(serial) {
     if (!isCurrent(serial)) return;
 
@@ -2040,6 +2185,10 @@
 
   async function checkOnceThenScheduleReload(serial) {
     if (!isCurrent(serial) || activeCheckSerial === serial) return;
+    if (document.visibilityState === "hidden") {
+      pauseForHiddenTab();
+      return;
+    }
     activeCheckSerial = serial;
 
     try {
@@ -2057,6 +2206,11 @@
       }
 
       if (!isCurrent(serial)) return;
+
+      if (result === "LOGIN_REQUIRED") {
+        pauseForLogin();
+        return;
+      }
 
       if (result === "RETRY_NAV") {
         await finishCheckWithoutMatch(serial);
@@ -3450,6 +3604,7 @@
     isRunning = false;
     runSerial++;
     activeCheckSerial = null;
+    clearPauseState();
     clearCountdown();
     setUiRunning(false);
     updateStatus(label);
@@ -3517,6 +3672,7 @@
     isRunning = false;
     runSerial++;
     activeCheckSerial = null;
+    clearPauseState();
     clearCountdown();
     setUiRunning(false);
     updateStatus(label);
@@ -3677,6 +3833,14 @@
     characterData: true
   });
   highlight10AmSlotsIfVisible();
+
+  // UI automation is only reliable while RSA's tab is actually visible.
+  // Suspend all menu/map clicks and reload timers while hidden, then resume
+  // from a clean page when the tab is shown again.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") pauseForHiddenTab();
+    else resumeFromHiddenTab();
+  });
 
   // ===== AUTO-RESUME =====
   (async () => {

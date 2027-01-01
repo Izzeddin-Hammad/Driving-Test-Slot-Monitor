@@ -2,7 +2,7 @@
 
 An **unofficial Chrome extension** that watches MyRoadSafety driving-test availability in a logged-in browser session and notifies you when a matching slot appears.
 
-**Version:** 2.6
+**Version:** 2.7
 
 **Status:** Personal, experimental project — not published on the Chrome Web Store.
 
@@ -20,6 +20,7 @@ The extension helps you **notice** availability. It does **not** complete a book
 - **Date-window calendar** — click a start date and then an end date; both endpoints and every day between them are selected and coloured green.
 - **Excluded-days calendar** — switch tabs in the same schedule and click individual days to exclude or re-include them. Excluded days are coloured red.
 - **Automatic checks** — reload the booking flow repeatedly and scan availability.
+- **Complete-map checks** — wait for the map canvas and a settled centre-card list before scanning, so a half-rendered one-card map is not treated as a completed search.
 - **Configurable reload interval** — set a minimum and maximum wait in seconds (3–3600). The default is 6–10 seconds.
 - **Adjustable map zoom-out steps** — control how many times the extension clicks the map's Zoom out button before scanning (0–20, default 7).
 - **Alerts** — an audible tone, a desktop notification, and a highlighted result on the page. Clicking the notification focuses the tab.
@@ -27,7 +28,7 @@ The extension helps you **notice** availability. It does **not** complete a book
   - With exactly one matching centre, it selects that centre and clicks **Select Centre**.
   - With several matching centres, it highlights them and leaves the chooser open for you to pick.
   - After the chooser closes, it scrolls the appointment-slot calendar into view.
-- **Recovery flows** — handles RSA's portal home and 404 pages by navigating back through the normal booking flow.
+- **Recovery flows** — handles RSA's portal home and 404 pages by navigating back through the normal booking flow. If RSA redirects to the login page, monitoring pauses there without reloading and resumes after you sign in.
 - **Persistent settings** — centre choices, dates, reload range, zoom steps and auto-reload state survive page reloads.
 - **Compact control panel** — starts collapsed; click **Options** to open the settings. Starting monitoring folds the settings away. The expanded/collapsed preference is remembered.
 - **Local-only operation** — no analytics, telemetry, accounts or external servers. See [Privacy and data](#privacy-and-data).
@@ -100,6 +101,12 @@ Auto-reload is on by default. The button in the settings controls it. If it is s
 
 While monitoring, the extension can recover from the common RSA portal states by clicking the visible My Goals / booking controls. If it reaches a page it cannot work with, it pauses or waits for login/queue and tries again according to the reload settings. If the page is reloaded while monitoring, it resumes automatically.
 
+If RSA redirects the tab to its login page, the status shows **“Paused — RSA login required”**. The extension stops reloading that page and resumes automatically after you sign in. It does not enter credentials or try to bypass the login.
+
+### Tab visibility
+
+RSA's menus, centre cards and map do not settle reliably in a hidden browser tab. While the RSA tab is hidden, the extension suspends its menu/map clicks and reload countdown and shows **“Paused — tab hidden”**. When you return to the tab it resumes, starting again from a fresh page if a check was interrupted. Keep the RSA tab visible while you want it to monitor.
+
 ### Date schedule
 
 Click **Dates** to open the date schedule. **Any date** is the default; the schedule remembers the previous date window when you switch modes.
@@ -116,6 +123,8 @@ Switching away from **Date window** keeps the chosen From/To dates stored, ready
 - **It does not bypass queues or verification.** If RSA shows a queue page, verification challenge or other block, the extension cannot proceed through it. There is no CAPTCHA, queue or anti-bot bypass in this project.
 - **No booking submission.** It never selects an appointment time or finalises a booking. A single-centre match selects that centre and moves you to the slot list; you still choose the appointment and complete the booking.
 - **The "Any centre" scan is map-dependent.** It can only find centres returned by the map after the configured zoom-out steps. Treat it as a wider search, not a guarantee that every centre in Ireland was checked.
+- **The RSA tab must stay visible while monitoring.** The extension pauses while its tab is hidden because the portal's map and menus were unreliable in the background. A minimized or switched-away tab does not monitor.
+- **RSA sessions can expire.** If the portal returns to the login page, monitoring pauses until you sign in again. A match cannot be reported while RSA is showing its login page.
 - **Excluded dates apply for the whole day.** Dates are compared as calendar days; the extension cannot exclude a particular time on a date.
 - **The built-in centre list can become stale.** Use **Custom centres…** to type a centre name that is not listed.
 - **One monitored tab at a time.** Starting monitoring in another RSA tab takes over monitoring.
@@ -141,7 +150,7 @@ If you add a licence server, analytics or any other network service in future, u
 - `background.js` is the Manifest V3 service worker. It keeps track of which tab is being monitored, shows desktop notifications, focuses the tab when a notification is clicked, and handles tab cleanup and recovery navigation.
 - When a match is reported, the background worker clears the monitored-tab state in the same write as the alert so a reload cannot auto-resume and alert on the same slot again.
 - Settings are validated and normalised, with a small migration for earlier reload defaults. A set of small state checks and retry/recovery paths keeps the navigation loop moving through Angular page transitions.
-- A short inline Blob Web Worker provides countdown timers that are less affected by background-tab timer throttling; page timers are used as a fallback.
+- A short inline Blob Web Worker provides countdown timers that are less affected by page timer throttling; page timers are used as a fallback. UI automation itself is deliberately suspended while the tab is hidden.
 - There is no build step or third-party dependency. The source in this repository is exactly what the browser loads.
 
 ## Project structure
@@ -167,7 +176,7 @@ If you add a licence server, analytics or any other network service in future, u
   ```
 
 - After changing code, reload the extension from the extensions page and refresh the MyRoadSafety tab.
-- There is currently no checked-in automated test suite, CI configuration or release packaging. Local Playwright/Chrome-for-Testing fixtures were used during development to exercise the search modes, settings persistence, zoom steps, the Any date/date-window/excluded-days schedule, custom centres, the compact panel and the Select Centre handoff.
+- There is currently no checked-in automated test suite, CI configuration or release packaging. Local Playwright/Chrome-for-Testing fixtures were used during development to exercise the search modes, settings persistence, zoom steps, the Any date/date-window/excluded-days schedule, custom centres, the compact panel, the Select Centre handoff, partial-map waiting/recovery, login-page pause/resume and hidden-tab pause/resume.
 
 ## Responsible use
 
