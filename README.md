@@ -2,7 +2,7 @@
 
 An **unofficial Chrome extension** that watches MyRoadSafety driving-test availability in a logged-in browser session and notifies you when a matching slot appears.
 
-**Version:** 2.5
+**Version:** 2.6
 
 **Status:** Personal, experimental project — not published on the Chrome Web Store.
 
@@ -16,6 +16,7 @@ The extension helps you **notice** availability. It does **not** complete a book
   - **Single centre** — watch one RSA test centre.
   - **Any centre** — scan the centres shown in the map after zooming out.
   - **Custom centres** — pick several centres from a searchable list, or add names that are not in the built-in list.
+- **Any date by default** — search every available date without a From/To restriction; excluded days are still skipped.
 - **Date-window calendar** — click a start date and then an end date; both endpoints and every day between them are selected and coloured green.
 - **Excluded-days calendar** — switch tabs in the same schedule and click individual days to exclude or re-include them. Excluded days are coloured red.
 - **Automatic checks** — reload the booking flow repeatedly and scan availability.
@@ -69,8 +70,8 @@ Firefox is not supported by the current Manifest V3 build.
    - a single centre,
    - **Any centre**, or
    - **Custom centres…**, then click **Edit centres** to pick centres. Selecting **Custom centres…** with nothing selected opens the editor automatically.
-3. **Open the Dates calendar.** The button shows the current date window and the number of excluded days. Use the month arrows to navigate.
-4. **Choose the date window.** In **Date window**, click a start date and then an end date. Both endpoints and every day in between are highlighted green. Clicking a new date after selecting a range starts a new range.
+3. **Open the Dates calendar.** The button shows the current date mode (**Any date** or a date window) and the number of excluded days.
+4. **Use Any date, or choose a date window.** **Any date** is the default and considers every available date from today onward. To restrict the search, switch to **Date window**, then click a start date and an end date. Both endpoints and every day in between are highlighted green. Clicking a new date after selecting a range starts a new range.
 5. **Remove days you cannot attend (optional).** Switch to **Excluded days** and click days individually to exclude or re-include them. Excluded days are highlighted red; days in the window remain green. Use **Clear exclusions** to remove them all. Click **Done** to close the schedule.
 6. **Set the reload range.** This is the interval between checks. Larger intervals generate fewer requests.
 7. **Set Map zoom-out steps** if you need broader map coverage.
@@ -101,12 +102,13 @@ While monitoring, the extension can recover from the common RSA portal states by
 
 ### Date schedule
 
-Click **Dates** to open the calendar at the month of the current start date. The two tabs share the same calendar:
+Click **Dates** to open the date schedule. **Any date** is the default; the schedule remembers the previous date window when you switch modes.
 
+- **Any date** — every available date from today onward is eligible. Only excluded days are skipped. No date range is applied.
 - **Date window** — click the first day, then the last day. The selected range is inclusive and coloured green. The next click starts a new range; clicking the same date twice selects a one-day window.
 - **Excluded days** — click individual days to toggle them on or off. Excluded days are coloured red. Clicking the middle day of an existing excluded range splits the range into the remaining days; click **Clear exclusions** to remove all exclusions.
 
-Close the calendar with **Done**, then click **Apply** to save the changes. Closing with an unfinished start date discards that unfinished selection and restores the previous date window.
+Switching away from **Date window** keeps the chosen From/To dates stored, ready for when you switch back. Close the calendar with **Done**, then click **Apply** to save the changes. Closing with an unfinished start date discards that unfinished selection and restores the previous date window.
 
 ## Important limitations
 
@@ -127,7 +129,7 @@ Close the calendar with **Done**, then click **Apply** to save the changes. Clos
 The extension runs locally in the browser and has no backend server.
 
 - **What it reads:** the MyRoadSafety page content needed to find centre results, availability dates, buttons and dialogs. It does not read or send your account password.
-- **What it stores locally:** your discovery settings (centre(s), date window, excluded date ranges, reload range, zoom steps and auto-reload preference), the ID of the monitored tab and alert tab inside `chrome.storage.local`, plus one expanded/collapsed panel preference in the page's `localStorage`.
+- **What it stores locally:** your discovery settings (centre(s), date mode, date window, excluded date ranges, reload range, zoom steps and auto-reload preference), the ID of the monitored tab and alert tab inside `chrome.storage.local`, plus one expanded/collapsed panel preference in the page's `localStorage`.
 - **What leaves the device:** the extension does not make external requests of its own. It navigates/reloads MyRoadSafety pages in your browser and uses Chrome's local storage and notification APIs. It does not include analytics, tracking or advertising.
 - **Permissions:** `storage` (save settings and tab state), `notifications` (show a slot alert), and host access to MyRoadSafety to inject the on-page control script. The manifest also requests `tabs`, which is used to check, focus and reopen the monitored tab.
 
@@ -165,7 +167,7 @@ If you add a licence server, analytics or any other network service in future, u
   ```
 
 - After changing code, reload the extension from the extensions page and refresh the MyRoadSafety tab.
-- There is currently no checked-in automated test suite, CI configuration or release packaging. Local Playwright/Chrome-for-Testing fixtures were used during development to exercise the search modes, settings persistence, zoom steps, the date-window and excluded-days calendar, custom centres, the compact panel and the Select Centre handoff.
+- There is currently no checked-in automated test suite, CI configuration or release packaging. Local Playwright/Chrome-for-Testing fixtures were used during development to exercise the search modes, settings persistence, zoom steps, the Any date/date-window/excluded-days schedule, custom centres, the compact panel and the Select Centre handoff.
 
 ## Responsible use
 

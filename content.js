@@ -7,6 +7,7 @@
     centre: "Killester",
     centreMode: "single",
     customCentres: [],
+    dateMode: "any",
     zoomOutClicks: 7,
     excludedRanges: [],
     from: "2026-12-21", // first date to accept (inclusive)
@@ -26,6 +27,8 @@
   const CENTRE_MODE_SINGLE = "single";
   const CENTRE_MODE_ANY = "any";
   const CENTRE_MODE_CUSTOM = "custom";
+  const DATE_MODE_ANY = "any";
+  const DATE_MODE_RANGE = "range";
   const MIN_RELOAD_SECONDS = 3;
   const MAX_RELOAD_SECONDS = 3600;
   const MIN_ZOOM_OUT_STEPS = 0;
@@ -497,6 +500,7 @@
   }
 
   function getAlertWindowLabel() {
+    if (settings.dateMode === DATE_MODE_ANY) return "Any date";
     const { from, to } = getAlertBounds();
     return `${formatDate(from)} – ${formatDate(to)}`;
   }
@@ -522,6 +526,8 @@
         ? value.centreMode
         : CENTRE_MODE_SINGLE;
     const customCentres = normalizeCentreList(value.customCentres);
+    const dateMode =
+      value.dateMode === DATE_MODE_RANGE ? DATE_MODE_RANGE : DATE_MODE_ANY;
     const excludedRanges = normalizeExcludedRanges(value.excludedRanges);
     if (excludedRanges === null) return null;
     const fromDate = parseDateInput(value.from);
@@ -551,6 +557,7 @@
       centre,
       centreMode,
       customCentres,
+      dateMode,
       zoomOutClicks,
       excludedRanges,
       from: value.from,
@@ -574,6 +581,7 @@
       b &&
       a.centre === b.centre &&
       a.centreMode === b.centreMode &&
+      a.dateMode === b.dateMode &&
       centreListsEqual(a.customCentres, b.customCentres) &&
       a.zoomOutClicks === b.zoomOutClicks &&
       excludedRangesEqual(a.excludedRanges, b.excludedRanges) &&
@@ -702,6 +710,15 @@
 
   function isDateInAlertWindow(dateText) {
     const dates = parseDates(dateText);
+    if (settings.dateMode === DATE_MODE_ANY) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const nextDate = dates
+        .filter((date) => date >= today)
+        .sort((a, b) => a - b)[0];
+      return Boolean(nextDate) && !isDateExcluded(nextDate);
+    }
+
     const { from, to } = getAlertBounds();
     return dates.some(
       (date) => date >= from && date <= to && !isDateExcluded(date)
@@ -2296,6 +2313,11 @@
   excludeInput.maxLength = 2000;
   excludeInput.style.cssText = "display:none;";
 
+  const dateModeInput = document.createElement("input");
+  dateModeInput.type = "hidden";
+  dateModeInput.id = "rsa-date-mode";
+  dateModeInput.value = settings.dateMode;
+
   const dateScheduleButton = document.createElement("button");
   dateScheduleButton.type = "button";
   dateScheduleButton.id = "rsa-date-scheduler-toggle";
@@ -2308,7 +2330,7 @@
     "cursor:pointer;text-align:left;white-space:nowrap;font-weight:normal;";
 
   let dateSchedulerIsOpen = false;
-  let dateSchedulerMode = "window";
+  let dateSchedulerMode = "any";
   let dateSchedulerMonth = new Date();
   let dateSchedulerPendingStart = null;
 
@@ -2332,13 +2354,19 @@
   dateWindowTab.textContent = "Date window";
   dateWindowTab.setAttribute("aria-pressed", "true");
 
+  const dateAnyTab = document.createElement("button");
+  dateAnyTab.type = "button";
+  dateAnyTab.id = "rsa-date-tab-any";
+  dateAnyTab.textContent = "Any date";
+  dateAnyTab.setAttribute("aria-pressed", "false");
+
   const dateExcludeTab = document.createElement("button");
   dateExcludeTab.type = "button";
   dateExcludeTab.id = "rsa-date-tab-exclude";
   dateExcludeTab.textContent = "Excluded days";
   dateExcludeTab.setAttribute("aria-pressed", "false");
 
-  dateSchedulerTabsGroup.append(dateWindowTab, dateExcludeTab);
+  dateSchedulerTabsGroup.append(dateWindowTab, dateAnyTab, dateExcludeTab);
 
   const dateSchedulerDone = document.createElement("button");
   dateSchedulerDone.type = "button";
@@ -2432,7 +2460,7 @@
 
   const hiddenDateFields = document.createElement("div");
   hiddenDateFields.style.display = "none";
-  hiddenDateFields.append(fromInput, toInput, excludeInput);
+  hiddenDateFields.append(fromInput, toInput, excludeInput, dateModeInput);
 
   function getCurrentExcludedRanges() {
     const parsed = parseExcludedDatesInput(excludeInput.value);
@@ -2491,12 +2519,17 @@
       );
     }
 
+    const excludedCount = countExcludedDays(getCurrentExcludedRanges());
+    const excludedLabel = excludedCount ? ` · ${excludedCount} excluded` : "";
+
+    if (dateModeInput.value === DATE_MODE_ANY) {
+      return `Any date${excludedLabel} ${arrow}`;
+    }
+
     const from = parseDateInput(fromInput.value);
     const to = parseDateInput(toInput.value);
     if (!from || !to) return `Choose dates ${arrow}`;
 
-    const excludedCount = countExcludedDays(getCurrentExcludedRanges());
-    const excludedLabel = excludedCount ? ` · ${excludedCount} excluded` : "";
     return `${formatDate(from)} – ${formatDate(to)}${excludedLabel} ${arrow}`;
   }
 
@@ -2552,13 +2585,31 @@
     const toValue = toInput.value;
     const excludedRanges = getCurrentExcludedRanges();
     const todayIso = toDateInputValue(new Date());
+    const showingCalendar = dateSchedulerMode !== "any";
+    const rangeMode = dateModeInput.value === DATE_MODE_RANGE;
+
+    styleDateSchedulerTab(dateWindowTab, dateSchedulerMode === "window");
+    styleDateSchedulerTab(dateAnyTab, dateSchedulerMode === "any");
+    styleDateSchedulerTab(dateExcludeTab, dateSchedulerMode === "exclude");
+    includedLegend.style.display = rangeMode ? "inline" : "none";
+
+    dateMonthNav.style.display = showingCalendar ? "flex" : "none";
+    dateWeekdays.style.display = showingCalendar ? "grid" : "none";
+    dateSchedulerGrid.style.display = showingCalendar ? "grid" : "none";
+    dateSchedulerFooter.style.display = showingCalendar ? "flex" : "none";
+
+    if (!showingCalendar) {
+      dateSchedulerHint.textContent =
+        "Every available date will be considered. Use Excluded days to skip particular dates.";
+      dateSchedulerGrid.replaceChildren();
+      updateDateScheduleButton();
+      return;
+    }
 
     dateMonthLabel.textContent = dateSchedulerMonth.toLocaleDateString("en-IE", {
       month: "long",
       year: "numeric"
     });
-    styleDateSchedulerTab(dateWindowTab, dateSchedulerMode === "window");
-    styleDateSchedulerTab(dateExcludeTab, dateSchedulerMode === "exclude");
 
     datePrevMonth.disabled = year <= 2000 && monthIndex === 0;
     dateNextMonth.disabled = year >= 2100 && monthIndex === 11;
@@ -2570,9 +2621,11 @@
     dateClearExclusionsButton.disabled = excludedRanges.length === 0;
 
     if (dateSchedulerMode === "exclude") {
-      dateSchedulerHint.textContent =
-        "Click days to exclude or include them individually. Red days are excluded; " +
-        "green days are inside the allowed date window.";
+      dateSchedulerHint.textContent = rangeMode
+        ? "Click days to exclude or include them individually. Red days are excluded; " +
+          "green days are inside the allowed date window."
+        : "Click days to exclude or include them individually. Red days are excluded. " +
+          "Any other date is included.";
     } else if (dateSchedulerPendingStart) {
       dateSchedulerHint.textContent =
         "Now click the end date. Click the start date again for a one-day window.";
@@ -2581,7 +2634,10 @@
         "Click a start date, then an end date. Both endpoints and all days between them are included.";
     }
 
-    const hasWindow = !dateSchedulerPendingStart && Boolean(fromValue && toValue);
+    const hasWindow =
+      rangeMode &&
+      !dateSchedulerPendingStart &&
+      Boolean(fromValue && toValue);
     const offset = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
     const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
     const fragment = document.createDocumentFragment();
@@ -2642,7 +2698,8 @@
 
   function openDateScheduler() {
     dateSchedulerIsOpen = true;
-    dateSchedulerMode = "window";
+    dateSchedulerMode =
+      dateModeInput.value === DATE_MODE_RANGE ? "window" : "any";
     dateSchedulerPendingStart = null;
 
     const fromDate = parseDateInput(fromInput.value) || new Date();
@@ -2669,6 +2726,8 @@
     if (dateSchedulerMode === mode) return;
     dateSchedulerMode = mode;
     dateSchedulerPendingStart = null;
+    if (mode === "window") dateModeInput.value = DATE_MODE_RANGE;
+    else if (mode === "any") dateModeInput.value = DATE_MODE_ANY;
     clearSettingsError();
     updateApplyIndicator();
     renderDateScheduler();
@@ -2719,6 +2778,7 @@
   });
   dateSchedulerDone.addEventListener("click", closeDateScheduler);
   dateWindowTab.addEventListener("click", () => setDateSchedulerMode("window"));
+  dateAnyTab.addEventListener("click", () => setDateSchedulerMode("any"));
   dateExcludeTab.addEventListener("click", () => setDateSchedulerMode("exclude"));
   datePrevMonth.addEventListener("click", () => changeDateSchedulerMonth(-1));
   dateNextMonth.addEventListener("click", () => changeDateSchedulerMonth(1));
@@ -3003,6 +3063,7 @@
       draft.centre !== settings.centre ||
       draft.centreMode !== settings.centreMode ||
       !centreListsEqual(draft.customCentres, settings.customCentres) ||
+      dateModeInput.value !== settings.dateMode ||
       fromInput.value !== settings.from ||
       toInput.value !== settings.to ||
       excludeInput.value.trim() !== formatExcludedRanges(settings.excludedRanges) ||
@@ -3025,6 +3086,7 @@
     return (
       previous.centre === next.centre &&
       previous.centreMode === next.centreMode &&
+      previous.dateMode === next.dateMode &&
       centreListsEqual(previous.customCentres, next.customCentres) &&
       previous.from === next.from &&
       previous.to === next.to &&
@@ -3191,6 +3253,8 @@
         centre,
         centreMode,
         customCentres,
+        dateMode:
+          dateModeInput.value === DATE_MODE_RANGE ? DATE_MODE_RANGE : DATE_MODE_ANY,
         zoomOutClicks,
         excludedRanges: excludeResult.ranges,
         from,
@@ -3280,6 +3344,7 @@
 
     fromInput.value = settings.from;
     toInput.value = settings.to;
+    dateModeInput.value = settings.dateMode;
     excludeInput.value = formatExcludedRanges(settings.excludedRanges);
     zoomOutInput.value = String(settings.zoomOutClicks);
     minDelayInput.value = String(settings.minDelaySec);
